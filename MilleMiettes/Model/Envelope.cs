@@ -39,7 +39,7 @@ namespace MilleMiettes
         [JsonPropertyName("ts")]
         public DateTimeOffset Ts { get; private set; }
 
-        // Name of the payload's schema: "time" or "log"
+        // Name of the payload's schema: "time", "log" or "command"
         [JsonPropertyName("type")]
         public string Type { get; private set; }
 

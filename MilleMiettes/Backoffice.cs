@@ -34,6 +34,8 @@ namespace MilleMiettes
         private const string MqttPassword = "321";
         private const string TimeTopic = "umddcmid3b/time";
         private const string LogTopic = "umddcmid3b/log";
+        private const string CoopTopic = "umddcmid3b/coop";
+        private const string CoopNode = "serv-coop";
 
         private readonly MqttFactory mqttFactory = new MqttFactory();
         private readonly IMqttClient mqttClient;
@@ -91,6 +93,18 @@ namespace MilleMiettes
                 .WithTopicFilter(f => f.WithTopic(TimeTopic))
                 .Build();
             await mqttClient.SubscribeAsync(subscribeOptions, CancellationToken.None);
+
+            await Register();
+        }
+
+        /// <summary>
+        ///  Announces the shop to the cooperative by sending it our bp (see contracts\bp.schema.json).
+        /// </summary>
+        private Task Register()
+        {
+            JsonElement args = JsonSerializer.SerializeToElement(new { bp = me });
+            Command register = new Command("register", "pending", args: args);
+            return Publish(CoopTopic, CoopNode, "command", JsonSerializer.SerializeToElement(register));
         }
 
         private Task OnMqttMessageReceived(MqttApplicationMessageReceivedEventArgs e)
@@ -163,7 +177,15 @@ namespace MilleMiettes
         /// <summary>
         ///  Wraps a log in an envelope and publishes it on the log topic. Dropped if the broker is not connected.
         /// </summary>
-        private async Task PublishLog(Log log)
+        private Task PublishLog(Log log)
+        {
+            return Publish(LogTopic, "*", "log", JsonSerializer.SerializeToElement(log));
+        }
+
+        /// <summary>
+        ///  Wraps a payload in an envelope sent by us and publishes it. Dropped if the broker is not connected.
+        /// </summary>
+        private async Task Publish(string topic, string to, string type, JsonElement payload)
         {
             if (!mqttClient.IsConnected) return;
 
@@ -171,13 +193,13 @@ namespace MilleMiettes
                 1,
                 Guid.NewGuid(),
                 me.ID,
-                "*",
+                to,
                 DateTimeOffset.UtcNow,
-                "log",
-                JsonSerializer.SerializeToElement(log));
+                type,
+                payload);
 
             MqttApplicationMessage message = new MqttApplicationMessageBuilder()
-                .WithTopic(LogTopic)
+                .WithTopic(topic)
                 .WithPayload(JsonSerializer.Serialize(envelope))
                 .Build();
 
@@ -187,7 +209,7 @@ namespace MilleMiettes
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Log non envoyé : {ex.Message}");
+                Debug.WriteLine($"Message {type} non envoyé sur {topic} : {ex.Message}");
             }
         }
 
