@@ -27,6 +27,8 @@ namespace MilleMiettes
         private static readonly JsonSchema EnvelopeSchema = JsonSchema.FromFile(
             Path.Combine(AppContext.BaseDirectory, "contracts", "envelope.schema.json"));
 
+        private static readonly JsonSchema BusinessSchema = LoadBusinessSchema();
+
         private const string MqttBroker = "mqtt.blue.section-inf.ch";
         private const string MqttUsername = "ict";
         private const string MqttPassword = "321";
@@ -217,9 +219,47 @@ namespace MilleMiettes
             ShowTime(currentTime); // the new hours may change the open/closed status
         }
 
+        private static JsonSchema LoadBusinessSchema()
+        {
+            string dir = Path.Combine(AppContext.BaseDirectory, "contracts");
+
+            // bp.schema.json points to these through "$ref": the registry must know them before evaluation
+            SchemaRegistry.Global.Register(JsonSchema.FromFile(Path.Combine(dir, "image.schema.json")));
+            SchemaRegistry.Global.Register(JsonSchema.FromFile(Path.Combine(dir, "specialty.schema.json")));
+            return JsonSchema.FromFile(Path.Combine(dir, "bp.schema.json"));
+        }
+
+        /// <summary>
+        ///  Reads a business file, which must comply with contracts\bp.schema.json.
+        /// </summary>
+        /// <exception cref="InvalidDataException">The file is not valid JSON or does not comply with the schema</exception>
         private static Business LoadBusiness(string path)
         {
-            return JsonSerializer.Deserialize<Business>(File.ReadAllText(path))!;
+            string json = File.ReadAllText(path);
+
+            JsonNode? node;
+            try
+            {
+                node = JsonNode.Parse(json);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidDataException($"{path} n'est pas un JSON valide : {ex.Message}", ex);
+            }
+
+            EvaluationOptions options = new EvaluationOptions { OutputFormat = OutputFormat.List };
+            EvaluationResults results = BusinessSchema.Evaluate(node, options);
+            if (!results.IsValid)
+            {
+                IEnumerable<string> errors = results.Details
+                    .Prepend(results)
+                    .Where(d => d.HasErrors)
+                    .SelectMany(d => d.Errors!.Values.Select(msg => $"{d.InstanceLocation} : {msg}"));
+                throw new InvalidDataException(
+                    $"{path} n'est pas conforme à bp.schema.json :{Environment.NewLine}{string.Join(Environment.NewLine, errors)}");
+            }
+
+            return node.Deserialize<Business>()!;
         }
 
         private static void SaveBusiness(Business business)
