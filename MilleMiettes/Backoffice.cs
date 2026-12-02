@@ -49,6 +49,9 @@ namespace MilleMiettes
         // Open/closed status last displayed, null until the first time is shown
         private bool? wasOpen;
 
+        // Set once the "closed" status has been sent on exit, so that the second Close() really closes
+        private bool closingAnnounced;
+
         public Backoffice()
         {
             InitializeComponent();
@@ -79,6 +82,7 @@ namespace MilleMiettes
             mqttClient = mqttFactory.CreateMqttClient();
             mqttClient.ApplicationMessageReceivedAsync += OnMqttMessageReceived;
             Load += Backoffice_Load;
+            FormClosing += Backoffice_FormClosing;
         }
 
         private async void Backoffice_Load(object? sender, EventArgs e)
@@ -95,6 +99,29 @@ namespace MilleMiettes
             await mqttClient.SubscribeAsync(subscribeOptions, CancellationToken.None);
 
             await Register();
+            await SetStatus(true);
+        }
+
+        /// <summary>
+        ///  Announces to the cooperative that we close before letting the form close.
+        /// </summary>
+        private async void Backoffice_FormClosing(object? sender, FormClosingEventArgs e)
+        {
+            if (closingAnnounced || !mqttClient.IsConnected) return;
+
+            // The announcement is asynchronous: cancel this closing, send it, then close for good
+            e.Cancel = true;
+            closingAnnounced = true;
+            await SetStatus(false);
+            try
+            {
+                await mqttClient.DisconnectAsync();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Déconnexion du broker impossible : {ex.Message}");
+            }
+            Close();
         }
 
         /// <summary>
@@ -105,6 +132,16 @@ namespace MilleMiettes
             JsonElement args = JsonSerializer.SerializeToElement(new { bp = me });
             Command register = new Command("register", "pending", args: args);
             return Publish(CoopTopic, CoopNode, "command", JsonSerializer.SerializeToElement(register));
+        }
+
+        /// <summary>
+        ///  Tells the cooperative whether the shop is open or closed.
+        /// </summary>
+        private Task SetStatus(bool open)
+        {
+            JsonElement args = JsonSerializer.SerializeToElement(new { status = open ? "open" : "closed" });
+            Command setStatus = new Command("setStatus", "pending", args: args);
+            return Publish(CoopTopic, CoopNode, "command", JsonSerializer.SerializeToElement(setStatus));
         }
 
         private Task OnMqttMessageReceived(MqttApplicationMessageReceivedEventArgs e)
@@ -170,6 +207,7 @@ namespace MilleMiettes
             {
                 string text = $"{me.Name} {(open ? "ouvre" : "ferme")} ({time:dd.MM.yyyy HH:mm})";
                 _ = PublishLog(new Log("info", text));
+                _ = SetStatus(open);
             }
             wasOpen = open;
         }
