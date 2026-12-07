@@ -1,8 +1,11 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Json.Schema;
+using MilleMiettes.Security;
 using MQTTnet;
 using MQTTnet.Client;
 using SkiaSharp;
@@ -23,13 +26,26 @@ namespace MilleMiettes
             "MilleMiettes",
             "time.json");
 
+        // %AppData%\MilleMiettes\COM-7777.pem : our private key. Never in git nor on the broker
+        private static readonly string PrivateKeyFile = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "MilleMiettes",
+            "COM-7777.pem");
+
+        // %AppData%\MilleMiettes\pubkeys : the public keys of the network of trust, one <Id>.pub.pem per actor
+        private static readonly string PubKeysFolder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "MilleMiettes",
+            "pubkeys");
+
         // Copied next to the executable at build time
         private static readonly JsonSchema EnvelopeSchema = JsonSchema.FromFile(
             Path.Combine(AppContext.BaseDirectory, "contracts", "envelope.schema.json"));
 
         private static readonly JsonSchema BusinessSchema = LoadBusinessSchema();
 
-        private const string MqttBroker = "mqtt.blue.section-inf.ch";
+        //private const string MqttBroker = "mqtt.blue.section-inf.ch";
+        private const string MqttBroker = "localhost";
         private const string MqttUsername = "ict";
         private const string MqttPassword = "321";
         private const string TimeTopic = "umddcmid3b/time";
@@ -43,8 +59,14 @@ namespace MilleMiettes
         // The model displayed by the form, kept so it can be saved later
         private readonly Business me;
 
-        // Last time received, kept to refresh the open/closed status when the hours change
-        private DateTime currentTime;
+        // Signs everything we send
+        private readonly RSA privateKey;
+
+        // Public keys of the trusted actors, to verify everything we receive
+        private readonly PublicKeys publicKeys = new PublicKeys(PubKeysFolder);
+
+        // Commands sent to the cooperative and not answered yet, by envelope id: an answer is only accepted if its ref is here
+        private readonly ConcurrentDictionary<Guid, string> pendingRequests = new ConcurrentDictionary<Guid, string>();
 
         // Open/closed status last displayed, null until the first time is shown
         private bool? wasOpen;
@@ -71,6 +93,15 @@ namespace MilleMiettes
                 me.OpeningHours = LoadBusiness(shippedFile).OpeningHours ?? new List<OpeningDay>();
                 SaveBusiness(me);
             }
+
+            // The bp must announce the public key matching our private key
+            privateKey = LoadPrivateKey();
+            string publicKey = privateKey.ExportSubjectPublicKeyInfoPem();
+            if (me.PublicKey != publicKey)
+            {
+                me.PublicKey = publicKey;
+                SaveBusiness(me);
+            }
             Render(me);
 
             UMDDTime time = JsonSerializer.Deserialize<UMDDTime>(File.ReadAllText(TimeFile))!;
@@ -95,11 +126,61 @@ namespace MilleMiettes
 
             MqttClientSubscribeOptions subscribeOptions = mqttFactory.CreateSubscribeOptionsBuilder()
                 .WithTopicFilter(f => f.WithTopic(TimeTopic))
+                .WithTopicFilter(f => f.WithTopic(CoopTopic))
                 .Build();
             await mqttClient.SubscribeAsync(subscribeOptions, CancellationToken.None);
 
             await Register();
             await SetStatus(true);
+
+            WarnAboutPublicKeys();
+        }
+
+        /// <summary>
+        ///  Warns when the network of trust is not usable: without SERV-coop's and SERV-time's keys nothing received
+        ///  is processed, and without our own key (the right one) nobody processes what we send.
+        /// </summary>
+        private void WarnAboutPublicKeys()
+        {
+            List<string> problems = new List<string>();
+            foreach (string node in new[] { "SERV-coop", "SERV-time" })
+            {
+                if (!publicKeys.TryGetKey(node, out _))
+                {
+                    problems.Add($"- {PublicKeys.FileName(node)} manque : ses messages ne seront pas traités.");
+                }
+            }
+
+            if (!publicKeys.TryGetKey(me.ID, out string ourKey))
+            {
+                problems.Add($"- {PublicKeys.FileName(me.ID)} manque : personne ne traitera nos messages.");
+            }
+            else if (!SamePublicKey(ourKey, me.PublicKey))
+            {
+                problems.Add($"- {PublicKeys.FileName(me.ID)} ne correspond pas à notre clé privée ({PrivateKeyFile}) : nos messages seront rejetés.");
+            }
+
+            if (problems.Count == 0) return;
+            MessageBox.Show(
+                $"Dossier des clés publiques : {PubKeysFolder}{Environment.NewLine}{Environment.NewLine}{string.Join(Environment.NewLine, problems)}",
+                "Signature des messages", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        // Compares the keys themselves, not the PEM text (line endings, trailing newline)
+        private static bool SamePublicKey(string pemA, string pemB)
+        {
+            try
+            {
+                using RSA a = RSA.Create();
+                using RSA b = RSA.Create();
+                a.ImportFromPem(pemA);
+                b.ImportFromPem(pemB);
+                return a.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(b.ExportSubjectPublicKeyInfo());
+            }
+            catch (Exception ex) when (ex is ArgumentException or CryptographicException)
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -129,9 +210,7 @@ namespace MilleMiettes
         /// </summary>
         private Task Register()
         {
-            JsonElement args = JsonSerializer.SerializeToElement(new { bp = me });
-            Command register = new Command("register", "pending", args: args);
-            return Publish(CoopTopic, CoopNode, "command", JsonSerializer.SerializeToElement(register));
+            return SendCommand("register", new { bp = me });
         }
 
         /// <summary>
@@ -139,33 +218,72 @@ namespace MilleMiettes
         /// </summary>
         private Task SetStatus(bool open)
         {
-            JsonElement args = JsonSerializer.SerializeToElement(new { status = open ? "open" : "closed" });
-            Command setStatus = new Command("setStatus", "pending", args: args);
-            return Publish(CoopTopic, CoopNode, "command", JsonSerializer.SerializeToElement(setStatus));
+            return SendCommand("setStatus", new { status = open ? "open" : "closed" });
+        }
+
+        /// <summary>
+        ///  Sends a command to the cooperative and remembers it, so that its answer can be recognized.
+        /// </summary>
+        private Task SendCommand(string name, object args)
+        {
+            Guid id = Guid.NewGuid();
+            pendingRequests[id] = name;
+            Command command = new Command(name, "pending", args: JsonSerializer.SerializeToElement(args));
+            return Publish(CoopTopic, CoopNode, "command", JsonSerializer.SerializeToElement(command), id);
         }
 
         private Task OnMqttMessageReceived(MqttApplicationMessageReceivedEventArgs e)
         {
-            string message = e.ApplicationMessage.ConvertPayloadToString();
+            JsonObject? message = ParseValidEnvelope(e.ApplicationMessage.ConvertPayloadToString());
+            if (message == null) return Task.CompletedTask; // not a valid v2 envelope (v1 included)
 
-            if (!IsValidEnvelope(message))
+            Envelope envelope = message.Deserialize<Envelope>()!;
+
+            // On the coop topic we also receive our own requests and the exchanges of the other BPs
+            if (envelope.To != "*" && !string.Equals(envelope.To, me.ID, StringComparison.OrdinalIgnoreCase))
             {
                 return Task.CompletedTask;
             }
-            Envelope envelope = JsonSerializer.Deserialize<Envelope>(message);
-            if (envelope.V != 1) return Task.CompletedTask; // ignore unknown envelope versions
 
-            Time time = JsonSerializer.Deserialize<Time>(envelope.Payload)!;
+            // Only actors whose key is in pubkeys are trusted
+            if (!publicKeys.TryGetKey(envelope.From, out string publicKey) || !EnvelopeSigner.Verify(message, publicKey))
+            {
+                Debug.WriteLine($"Message {envelope.Id} de {envelope.From} ignoré : signature invérifiable");
+                return Task.CompletedTask;
+            }
 
-            // MQTTnet raises this event on a background thread: the labels must be updated on the UI thread
-            BeginInvoke(() => ShowTime(time.LocalTime));
+            switch (envelope.Type)
+            {
+                case "time":
+                    Time time = JsonSerializer.Deserialize<Time>(envelope.Payload)!;
+
+                    // MQTTnet raises this event on a background thread: the labels must be updated on the UI thread
+                    BeginInvoke(() => ShowTime(time.LocalTime));
+                    break;
+                case "command":
+                    HandleReply(JsonSerializer.Deserialize<Command>(envelope.Payload)!);
+                    break;
+            }
             return Task.CompletedTask;
         }
 
         /// <summary>
-        ///  Checks that a received message is a well-formed envelope (see contracts\envelope.schema.json).
+        ///  Handles the cooperative's answer to one of our commands. Called on the MQTT thread.
         /// </summary>
-        private static bool IsValidEnvelope(string payload)
+        private void HandleReply(Command reply)
+        {
+            if (reply.Ref == null || !pendingRequests.TryRemove(reply.Ref.Value, out string? request)) return;
+
+            if (reply.Status != "ok")
+            {
+                Debug.WriteLine($"{request} refusée par la coopérative : {reply.Message}");
+            }
+        }
+
+        /// <summary>
+        ///  Parses a received message if it is a well-formed envelope (see contracts\envelope.schema.json), null otherwise.
+        /// </summary>
+        private static JsonObject? ParseValidEnvelope(string payload)
         {
             JsonNode? message;
             try
@@ -174,12 +292,13 @@ namespace MilleMiettes
             }
             catch (JsonException)
             {
-                return false; // not even JSON
+                return null; // not even JSON
             }
 
             // In draft 2020-12, "format" (uuid, date-time) is only an annotation unless validation is required explicitly
             EvaluationOptions options = new EvaluationOptions { RequireFormatValidation = true };
-            return EnvelopeSchema.Evaluate(message, options).IsValid;
+            EvaluationResults results = EnvelopeSchema.Evaluate(message, options);
+            return results.IsValid ? message as JsonObject : null;
         }
 
         /// <summary>
@@ -187,7 +306,6 @@ namespace MilleMiettes
         /// </summary>
         private void ShowTime(DateTime time)
         {
-            currentTime = time;
             labelTime.Text = time.ToString("dd.MM.yyyy HH:mm:ss");
 
             bool open = IsOpen(time);
@@ -221,24 +339,28 @@ namespace MilleMiettes
         }
 
         /// <summary>
-        ///  Wraps a payload in an envelope sent by us and publishes it. Dropped if the broker is not connected.
+        ///  Wraps a payload in a v2 envelope sent by us, signs it and publishes it. Dropped if the broker is not connected.
         /// </summary>
-        private async Task Publish(string topic, string to, string type, JsonElement payload)
+        private async Task Publish(string topic, string to, string type, JsonElement payload, Guid? id = null)
         {
             if (!mqttClient.IsConnected) return;
 
             Envelope envelope = new Envelope(
-                1,
-                Guid.NewGuid(),
+                2,
+                id ?? Guid.NewGuid(),
                 me.ID,
                 to,
                 DateTimeOffset.UtcNow,
                 type,
                 payload);
 
+            // Signed last, on the JSON object: nothing may change in the envelope afterwards
+            JsonObject signed = JsonSerializer.SerializeToNode(envelope)!.AsObject();
+            EnvelopeSigner.Sign(signed, privateKey);
+
             MqttApplicationMessage message = new MqttApplicationMessageBuilder()
                 .WithTopic(topic)
-                .WithPayload(JsonSerializer.Serialize(envelope))
+                .WithPayload(signed.ToJsonString())
                 .Build();
 
             try
@@ -275,8 +397,39 @@ namespace MilleMiettes
             if (form.ShowDialog(this) != DialogResult.OK) return;
 
             me.OpeningHours = form.OpeningHours;
-            SaveBusiness(me);
-            ShowTime(currentTime); // the new hours may change the open/closed status
+            SaveBusiness(me); // the open/closed status follows the new hours at the next time received
+        }
+
+        /// <summary>
+        ///  Reads our private key. It is never created here: it must match our public key in pubkeys.
+        /// </summary>
+        /// <exception cref="InvalidDataException">The file is missing or does not contain a readable PEM private key</exception>
+        private static RSA LoadPrivateKey()
+        {
+            if (!File.Exists(PrivateKeyFile))
+            {
+                throw new InvalidDataException($"Clé privée introuvable : {PrivateKeyFile}");
+            }
+            string pem = File.ReadAllText(PrivateKeyFile);
+
+            // A public key imports without error but cannot sign: Windows then fails with obscure messages
+            // ("Unknown error (0xc100000d)", "La clé n'existe pas"), so refuse it here with a clear one
+            if (!pem.Contains("PRIVATE KEY-----"))
+            {
+                throw new InvalidDataException($"{PrivateKeyFile} ne contient pas de clé privée (une clé publique ne peut pas signer).");
+            }
+
+            RSA key = RSA.Create();
+            try
+            {
+                key.ImportFromPem(pem);
+            }
+            catch (Exception ex) when (ex is ArgumentException or CryptographicException)
+            {
+                key.Dispose();
+                throw new InvalidDataException($"{PrivateKeyFile} ne contient pas une clé privée RSA PEM lisible : {ex.Message}", ex);
+            }
+            return key;
         }
 
         private static JsonSchema LoadBusinessSchema()

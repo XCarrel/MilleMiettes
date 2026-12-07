@@ -16,7 +16,12 @@
 
   <!-- Schemas and samples are copied next to the test assembly, under contracts\ -->
   <ItemGroup>
-    <None Include="..\MilleMiettes\contracts\**\*.json" Link="contracts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\MilleMiettes\contracts\**\*.json;..\MilleMiettes\contracts\**\*.pem" Link="contracts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The signer only depends on .NET itself: compiled here as is, the WinForms project cannot be referenced -->
+  <ItemGroup>
+    <Compile Include="..\MilleMiettes\Security\EnvelopeSigner.cs" Link="Security\EnvelopeSigner.cs" />
   </ItemGroup>
 
 </Project>

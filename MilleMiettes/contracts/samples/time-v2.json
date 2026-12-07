@@ -1,0 +1,12 @@
+{
+  "v": 2,
+  "id": "7d2e4b1a-5c3f-4e6d-8a9b-0c1d2e3f4a5b",
+  "from": "SERV-time",
+  "to": "*",
+  "ts": "2026-11-09T09:56:09Z",
+  "type": "time",
+  "payload": {
+    "timestamp": 1794218169
+  },
+  "sig": "F8vVUE42tM3eGpSIT03/gpTfbJMtxfLuoAWicgUU8MWQbHJe7sGs0/GK00LYXYrI8+vT7KnHQsK0h6BezFmY/W3KiTxOKUfFvpQd03/Eh1oP0xQWfbpgveAgIFM86K5ybqeCJjCoKeETQIL6VufDXLLKubgJyK25ENM6Rn8i8UC0c++/l038frOPI0hDNlfKG4Q72+SCwP53NsnJ1H/Ra7mNBnwTWuA2QGbnh/tvx7DFJyD63ktaZWZR9wiU/mBJXxYFqvq1mk+2ToiMWQDifXEN/aRLv0lRa4LeghG4sdsfQSuuJeVITil3BPAo6ZTEsf6TkQIkri+q+R0eVVrZdg=="
+}

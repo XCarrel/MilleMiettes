@@ -1,5 +1,5 @@
 {
-  "v": 1,
+  "v": 2,
   "id": "1234",
   "from": "SERV-time",
   "to": "*",
@@ -7,5 +7,6 @@
   "type": "time",
   "payload": {
     "timestamp": 1794218169
-  }
+  },
+  "sig": "AAAA"
 }

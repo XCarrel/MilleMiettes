@@ -400,3 +400,8 @@ FodyWeavers.xsd
 # JetBrains Rider
 *.sln.iml
 .vscode/
+
+# Private keys (see signature.md): never in git. Public keys are *.pub.pem, in pubkeys/
+private*.pem
+*.key
+/COM-*.pem

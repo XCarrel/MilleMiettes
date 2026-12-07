@@ -24,9 +24,9 @@ namespace MilleMiettes
         public string Name { get; private set; }
         public string Logo { get; private set; }
         /// <summary>
-        ///  PEM public key (SubjectPublicKeyInfo)
+        ///  PEM public key (SubjectPublicKeyInfo), the one matching our private key
         /// </summary>
-        public string PublicKey { get; private set; }
+        public string PublicKey { get; set; }
         public Special Special { get; private set; }
         /// <summary>
         ///  One entry per day of the week. Null when read from a data file written before opening hours existed.

@@ -3,15 +3,20 @@
   "$id": "contrat/envelope",
   "title": "Enveloppe",
   "type": "object",
-  "required": ["v", "id", "from", "to", "ts", "type", "payload"],
+  "required": ["v", "id", "from", "to", "ts", "type", "payload", "sig"],
   "additionalProperties": false,
   "properties": {
-    "v": { "const": 1 },
+    "v": { "const": 2 },
     "id": { "type": "string", "format": "uuid" },
     "from": { "type": "string", "minLength": 1, "description": "nom du nœud émetteur" },
     "to": { "type": "string", "minLength": 1, "description": "nom d'un nœud, ou * pour tous" },
     "ts": { "type": "string", "format": "date-time", "description": "UTC, ISO 8601" },
-    "type": { "enum": ["time", "log", "command"], "description": "nom du schéma du payload ; limité à time et log pour le moment" },
-    "payload": { "type": "object" }
+    "type": { "enum": ["time", "log", "command"], "description": "nom du schéma du payload : time, log ou command" },
+    "payload": { "type": "object" },
+    "sig": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+      "description": "signature RS256 de l'enveloppe sans sig, en JSON canonique (RFC 8785), en base64"
+    }
   }
 }

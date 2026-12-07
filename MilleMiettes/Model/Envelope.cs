@@ -19,7 +19,7 @@ namespace MilleMiettes
             Payload = payload;
         }
 
-        // Version of the envelope format (always 1 for now)
+        // Version of the envelope format (2: signed)
         [JsonPropertyName("v")]
         public int V { get; private set; }
 
@@ -46,5 +46,10 @@ namespace MilleMiettes
         // Kept as raw JSON: its shape depends on Type, deserialize it afterwards (e.g. Payload.Deserialize<Time>())
         [JsonPropertyName("payload")]
         public JsonElement Payload { get; private set; }
+
+        // Signature of the sender, base64 (see signature.md). Absent until the envelope is signed
+        [JsonPropertyName("sig")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Sig { get; set; }
     }
 }
