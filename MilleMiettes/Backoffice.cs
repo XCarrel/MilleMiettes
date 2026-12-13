@@ -44,8 +44,8 @@ namespace MilleMiettes
 
         private static readonly JsonSchema BusinessSchema = LoadBusinessSchema();
 
-        //private const string MqttBroker = "mqtt.blue.section-inf.ch";
-        private const string MqttBroker = "localhost";
+        // Brokers offered in the dropdown, the first one is used at startup
+        private static readonly string[] MqttBrokers = { "mqtt.blue.section-inf.ch", "localhost" };
         private const string MqttUsername = "ict";
         private const string MqttPassword = "321";
         private const string TimeTopic = "umddcmid3b/time";
@@ -75,6 +75,9 @@ namespace MilleMiettes
 
         // Set once the "closed" status has been sent on exit, so that the second Close() really closes
         private bool closingAnnounced;
+
+        // Broker we work with, chosen in comboBoxBroker
+        private string mqttBroker = MqttBrokers[0];
 
         public Backoffice()
         {
@@ -112,6 +115,11 @@ namespace MilleMiettes
             // Subscribed after Render so that displaying the initial price does not trigger a save
             numericUpDownSpecialPrice.ValueChanged += numericUpDownSpecialPrice_ValueChanged;
 
+            // Filled before subscribing so that the initial selection does not trigger a switch
+            comboBoxBroker.Items.AddRange(MqttBrokers);
+            comboBoxBroker.SelectedItem = mqttBroker;
+            comboBoxBroker.SelectedIndexChanged += comboBoxBroker_SelectedIndexChanged;
+
             mqttClient = mqttFactory.CreateMqttClient();
             mqttClient.ApplicationMessageReceivedAsync += OnMqttMessageReceived;
             Load += Backoffice_Load;
@@ -120,11 +128,61 @@ namespace MilleMiettes
 
         private async void Backoffice_Load(object? sender, EventArgs e)
         {
+            await ConnectToBroker();
+            WarnAboutPublicKeys();
+        }
+
+        /// <summary>
+        ///  Leaves the current broker (announcing that we close) and starts again on the one chosen.
+        /// </summary>
+        private async void comboBoxBroker_SelectedIndexChanged(object? sender, EventArgs e)
+        {
+            string chosen = (string)comboBoxBroker.SelectedItem!;
+            if (chosen == mqttBroker) return;
+
+            comboBoxBroker.Enabled = false;
+            if (mqttClient.IsConnected)
+            {
+                await SetStatus(false);
+                try
+                {
+                    await mqttClient.DisconnectAsync();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Déconnexion de {mqttBroker} impossible : {ex.Message}");
+                }
+            }
+
+            // Answers from the old broker will never come
+            pendingRequests.Clear();
+            lblBankAccountBalance.Text = "-";
+
+            mqttBroker = chosen;
+            Text = $"{me.Name} - {mqttBroker}";
+            await ConnectToBroker();
+            comboBoxBroker.Enabled = true;
+        }
+
+        /// <summary>
+        ///  Connects to the current broker, subscribes to our topics and announces ourselves to the cooperative and the bank.
+        /// </summary>
+        private async Task ConnectToBroker()
+        {
             MqttClientOptions options = new MqttClientOptionsBuilder()
-                .WithTcpServer(MqttBroker)
+                .WithTcpServer(mqttBroker)
                 .WithCredentials(MqttUsername, MqttPassword)
                 .Build();
-            await mqttClient.ConnectAsync(options, CancellationToken.None);
+            try
+            {
+                await mqttClient.ConnectAsync(options, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Connexion à {mqttBroker} impossible : {ex.Message}",
+                    "Broker MQTT", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
 
             MqttClientSubscribeOptions subscribeOptions = mqttFactory.CreateSubscribeOptionsBuilder()
                 .WithTopicFilter(f => f.WithTopic(TimeTopic))
@@ -136,8 +194,6 @@ namespace MilleMiettes
             await Register();
             await SetStatus(true);
             await GetBalance();
-
-            WarnAboutPublicKeys();
         }
 
         /// <summary>
@@ -527,7 +583,7 @@ namespace MilleMiettes
 
         private void Render(Business business)
         {
-            Text = $"{business.Name} - {MqttBroker}";
+            Text = $"{business.Name} - {mqttBroker}";
             pictureBoxLogo.Image = LoadImage(business.Logo);
             labelBusinessName.Text = business.Name;
             labelBusinessId.Text = business.ID;

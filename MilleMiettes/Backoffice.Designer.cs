@@ -42,6 +42,7 @@
             labelTime = new Label();
             label1 = new Label();
             lblBankAccountBalance = new Label();
+            comboBoxBroker = new ComboBox();
             ((System.ComponentModel.ISupportInitialize)pictureBoxLogo).BeginInit();
             groupBoxSpecial.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)numericUpDownSpecialPrice).BeginInit();
@@ -184,12 +185,21 @@
             lblBankAccountBalance.Size = new Size(12, 15);
             lblBankAccountBalance.TabIndex = 7;
             lblBankAccountBalance.Text = "-";
-            // 
+            //
+            // comboBoxBroker
+            //
+            comboBoxBroker.DropDownStyle = ComboBoxStyle.DropDownList;
+            comboBoxBroker.Location = new Point(20, 612);
+            comboBoxBroker.Name = "comboBoxBroker";
+            comboBoxBroker.Size = new Size(200, 23);
+            comboBoxBroker.TabIndex = 8;
+            //
             // Backoffice
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
             ClientSize = new Size(760, 650);
+            Controls.Add(comboBoxBroker);
             Controls.Add(lblBankAccountBalance);
             Controls.Add(label1);
             Controls.Add(labelTime);
@@ -226,5 +236,6 @@
         private Label labelTime;
         private Label label1;
         private Label lblBankAccountBalance;
+        private ComboBox comboBoxBroker;
     }
 }
