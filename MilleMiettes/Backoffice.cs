@@ -400,6 +400,9 @@ namespace MilleMiettes
                         ? $"{quantity} pièces livrées, la coopérative en a maintenant {stock} en stock."
                         : "Livraison acceptée.";
                 BeginInvoke(() => MessageBox.Show(this, text, "Livraison", MessageBoxButtons.OK, MessageBoxIcon.Information));
+
+                // The cooperative pays for what it receives: the balance has changed
+                _ = GetBalance();
             }
         }
 
