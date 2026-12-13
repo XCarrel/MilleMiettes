@@ -33,6 +33,9 @@
             labelBusinessId = new Label();
             groupBoxSpecial = new GroupBox();
             labelSpecialCurrency = new Label();
+            numericUpDownDeliveryQuantity = new NumericUpDown();
+            labelDeliveryUnit = new Label();
+            buttonDeliver = new Button();
             numericUpDownSpecialPrice = new NumericUpDown();
             labelSpecialId = new Label();
             labelSpecialName = new Label();
@@ -46,6 +49,7 @@
             ((System.ComponentModel.ISupportInitialize)pictureBoxLogo).BeginInit();
             groupBoxSpecial.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)numericUpDownSpecialPrice).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)numericUpDownDeliveryQuantity).BeginInit();
             ((System.ComponentModel.ISupportInitialize)pictureBoxSpecial).BeginInit();
             SuspendLayout();
             // 
@@ -78,6 +82,9 @@
             // 
             // groupBoxSpecial
             // 
+            groupBoxSpecial.Controls.Add(buttonDeliver);
+            groupBoxSpecial.Controls.Add(labelDeliveryUnit);
+            groupBoxSpecial.Controls.Add(numericUpDownDeliveryQuantity);
             groupBoxSpecial.Controls.Add(labelSpecialCurrency);
             groupBoxSpecial.Controls.Add(numericUpDownSpecialPrice);
             groupBoxSpecial.Controls.Add(labelSpecialId);
@@ -111,6 +118,39 @@
             numericUpDownSpecialPrice.Size = new Size(110, 36);
             numericUpDownSpecialPrice.TabIndex = 3;
             numericUpDownSpecialPrice.TextAlign = HorizontalAlignment.Right;
+            // 
+            // numericUpDownDeliveryQuantity
+            // 
+            numericUpDownDeliveryQuantity.Font = new Font("Segoe UI", 16F);
+            numericUpDownDeliveryQuantity.Location = new Point(320, 230);
+            numericUpDownDeliveryQuantity.Maximum = new decimal(new int[] { 1000, 0, 0, 0 });
+            numericUpDownDeliveryQuantity.Minimum = new decimal(new int[] { 1, 0, 0, 0 });
+            numericUpDownDeliveryQuantity.Name = "numericUpDownDeliveryQuantity";
+            numericUpDownDeliveryQuantity.Size = new Size(110, 36);
+            numericUpDownDeliveryQuantity.TabIndex = 5;
+            numericUpDownDeliveryQuantity.TextAlign = HorizontalAlignment.Right;
+            numericUpDownDeliveryQuantity.Value = new decimal(new int[] { 1, 0, 0, 0 });
+            // 
+            // labelDeliveryUnit
+            // 
+            labelDeliveryUnit.AutoSize = true;
+            labelDeliveryUnit.Font = new Font("Segoe UI", 16F);
+            labelDeliveryUnit.Location = new Point(436, 232);
+            labelDeliveryUnit.Name = "labelDeliveryUnit";
+            labelDeliveryUnit.Size = new Size(72, 30);
+            labelDeliveryUnit.TabIndex = 6;
+            labelDeliveryUnit.Text = "pièces";
+            // 
+            // buttonDeliver
+            // 
+            buttonDeliver.Font = new Font("Segoe UI", 12F);
+            buttonDeliver.Location = new Point(560, 230);
+            buttonDeliver.Name = "buttonDeliver";
+            buttonDeliver.Size = new Size(120, 36);
+            buttonDeliver.TabIndex = 7;
+            buttonDeliver.Text = "Livrer";
+            buttonDeliver.UseVisualStyleBackColor = true;
+            buttonDeliver.Click += buttonDeliver_Click;
             // 
             // labelSpecialId
             // 
@@ -215,6 +255,7 @@
             groupBoxSpecial.ResumeLayout(false);
             groupBoxSpecial.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)numericUpDownSpecialPrice).EndInit();
+            ((System.ComponentModel.ISupportInitialize)numericUpDownDeliveryQuantity).EndInit();
             ((System.ComponentModel.ISupportInitialize)pictureBoxSpecial).EndInit();
             ResumeLayout(false);
             PerformLayout();
@@ -228,6 +269,9 @@
         private GroupBox groupBoxSpecial;
         private NumericUpDown numericUpDownSpecialPrice;
         private Label labelSpecialCurrency;
+        private NumericUpDown numericUpDownDeliveryQuantity;
+        private Label labelDeliveryUnit;
+        private Button buttonDeliver;
         private Label labelSpecialId;
         private Label labelSpecialName;
         private PictureBox pictureBoxSpecial;

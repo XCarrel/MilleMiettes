@@ -291,6 +291,14 @@ namespace MilleMiettes
         }
 
         /// <summary>
+        ///  Delivers pieces of our specialty to the cooperative's stock. The answer is displayed by HandleReply.
+        /// </summary>
+        private Task Deliver(int quantity)
+        {
+            return SendCommand("delivery", new { specialty = me.Special.ID, quantity });
+        }
+
+        /// <summary>
         ///  Sends a command to the cooperative and remembers it, so that its answer can be recognized.
         /// </summary>
         private Task SendCommand(string name, object args)
@@ -359,6 +367,11 @@ namespace MilleMiettes
                 {
                     BeginInvoke(() => lblBankAccountBalance.Text = "indisponible");
                 }
+                else if (request == "delivery")
+                {
+                    BeginInvoke(() => MessageBox.Show(this, $"Livraison refusée : {reply.Message}",
+                        "Livraison", MessageBoxButtons.OK, MessageBoxIcon.Warning));
+                }
                 return;
             }
 
@@ -376,6 +389,17 @@ namespace MilleMiettes
                 {
                     Debug.WriteLine("getBalanceReply sans solde lisible");
                 }
+            }
+            else if (request == "delivery")
+            {
+                // args = { "specialty": "PROD-xxxx", "quantity": 12, "stock": 30 }
+                string text = reply.Args is JsonElement args
+                    && args.ValueKind == JsonValueKind.Object
+                    && args.TryGetProperty("quantity", out JsonElement quantity)
+                    && args.TryGetProperty("stock", out JsonElement stock)
+                        ? $"{quantity} pièces livrées, la coopérative en a maintenant {stock} en stock."
+                        : "Livraison acceptée.";
+                BeginInvoke(() => MessageBox.Show(this, text, "Livraison", MessageBoxButtons.OK, MessageBoxIcon.Information));
             }
         }
 
@@ -488,6 +512,17 @@ namespace MilleMiettes
             // The form shows francs, the model stores centimes
             me.Special.Price = (int)Math.Round(numericUpDownSpecialPrice.Value * 100);
             SaveBusiness(me);
+        }
+
+        private async void buttonDeliver_Click(object? sender, EventArgs e)
+        {
+            if (!mqttClient.IsConnected)
+            {
+                MessageBox.Show(this, $"Pas connecté à {mqttBroker} : livraison impossible.",
+                    "Livraison", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            await Deliver((int)numericUpDownDeliveryQuantity.Value);
         }
 
         private void buttonOpeningHours_Click(object sender, EventArgs e)
