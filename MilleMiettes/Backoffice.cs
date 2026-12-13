@@ -44,13 +44,16 @@ namespace MilleMiettes
 
         private static readonly JsonSchema BusinessSchema = LoadBusinessSchema();
 
-        private const string MqttBroker = "mqtt.blue.section-inf.ch";
+        //private const string MqttBroker = "mqtt.blue.section-inf.ch";
+        private const string MqttBroker = "localhost";
         private const string MqttUsername = "ict";
         private const string MqttPassword = "321";
         private const string TimeTopic = "umddcmid3b/time";
         private const string LogTopic = "umddcmid3b/log";
         private const string CoopTopic = "umddcmid3b/coop";
         private const string CoopNode = "serv-coop";
+        private const string BankTopic = "umddcmid3b/bank";
+        private const string BankNode = "SERV-bank";
 
         private readonly MqttFactory mqttFactory = new MqttFactory();
         private readonly IMqttClient mqttClient;
@@ -126,23 +129,26 @@ namespace MilleMiettes
             MqttClientSubscribeOptions subscribeOptions = mqttFactory.CreateSubscribeOptionsBuilder()
                 .WithTopicFilter(f => f.WithTopic(TimeTopic))
                 .WithTopicFilter(f => f.WithTopic(CoopTopic))
+                .WithTopicFilter(f => f.WithTopic(BankTopic))
                 .Build();
             await mqttClient.SubscribeAsync(subscribeOptions, CancellationToken.None);
 
             await Register();
             await SetStatus(true);
+            await GetBalance();
 
             WarnAboutPublicKeys();
         }
 
         /// <summary>
         ///  Warns when the network of trust is not usable: without SERV-coop's and SERV-time's keys nothing received
-        ///  is processed, and without our own key (the right one) nobody processes what we send.
+        ///  is processed (nor SERV-bank's answers without its key), and without our own key (the right one) nobody
+        ///  processes what we send.
         /// </summary>
         private void WarnAboutPublicKeys()
         {
             List<string> problems = new List<string>();
-            foreach (string node in new[] { "SERV-coop", "SERV-time" })
+            foreach (string node in new[] { "SERV-coop", "SERV-time", BankNode })
             {
                 if (!publicKeys.TryGetKey(node, out _))
                 {
@@ -221,14 +227,31 @@ namespace MilleMiettes
         }
 
         /// <summary>
+        ///  Asks the bank for our account balance. The answer is displayed by HandleReply.
+        /// </summary>
+        private Task GetBalance()
+        {
+            return SendCommand(BankTopic, BankNode, "getBalance", null);
+        }
+
+        /// <summary>
         ///  Sends a command to the cooperative and remembers it, so that its answer can be recognized.
         /// </summary>
         private Task SendCommand(string name, object args)
         {
+            return SendCommand(CoopTopic, CoopNode, name, args);
+        }
+
+        /// <summary>
+        ///  Sends a command to a node and remembers it, so that its answer can be recognized.
+        /// </summary>
+        private Task SendCommand(string topic, string node, string name, object? args)
+        {
             Guid id = Guid.NewGuid();
             pendingRequests[id] = name;
-            Command command = new Command(name, "pending", args: JsonSerializer.SerializeToElement(args));
-            return Publish(CoopTopic, CoopNode, "command", JsonSerializer.SerializeToElement(command), id);
+            JsonElement? jsonArgs = args == null ? null : JsonSerializer.SerializeToElement(args);
+            Command command = new Command(name, "pending", args: jsonArgs);
+            return Publish(topic, node, "command", JsonSerializer.SerializeToElement(command), id);
         }
 
         private Task OnMqttMessageReceived(MqttApplicationMessageReceivedEventArgs e)
@@ -267,7 +290,7 @@ namespace MilleMiettes
         }
 
         /// <summary>
-        ///  Handles the cooperative's answer to one of our commands. Called on the MQTT thread.
+        ///  Handles the answer of the cooperative or the bank to one of our commands. Called on the MQTT thread.
         /// </summary>
         private void HandleReply(Command reply)
         {
@@ -275,7 +298,28 @@ namespace MilleMiettes
 
             if (reply.Status != "ok")
             {
-                Debug.WriteLine($"{request} refusée par la coopérative : {reply.Message}");
+                Debug.WriteLine($"{request} refusée : {reply.Message}");
+                if (request == "getBalance")
+                {
+                    BeginInvoke(() => lblBankAccountBalance.Text = "indisponible");
+                }
+                return;
+            }
+
+            if (request == "getBalance")
+            {
+                // args = { "id": "COM-xxxx", "balance": 10000 }, balance in centimes
+                if (reply.Args is JsonElement args
+                    && args.ValueKind == JsonValueKind.Object
+                    && args.TryGetProperty("balance", out JsonElement balance)
+                    && balance.TryGetInt64(out long centimes))
+                {
+                    BeginInvoke(() => lblBankAccountBalance.Text = $"{centimes / 100m:N2} CHF");
+                }
+                else
+                {
+                    Debug.WriteLine("getBalanceReply sans solde lisible");
+                }
             }
         }
 
@@ -483,7 +527,7 @@ namespace MilleMiettes
 
         private void Render(Business business)
         {
-            Text = business.Name;
+            Text = $"{business.Name} - {MqttBroker}";
             pictureBoxLogo.Image = LoadImage(business.Logo);
             labelBusinessName.Text = business.Name;
             labelBusinessId.Text = business.ID;
