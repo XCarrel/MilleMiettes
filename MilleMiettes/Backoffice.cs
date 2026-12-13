@@ -44,8 +44,7 @@ namespace MilleMiettes
 
         private static readonly JsonSchema BusinessSchema = LoadBusinessSchema();
 
-        //private const string MqttBroker = "mqtt.blue.section-inf.ch";
-        private const string MqttBroker = "localhost";
+        private const string MqttBroker = "mqtt.blue.section-inf.ch";
         private const string MqttUsername = "ict";
         private const string MqttPassword = "321";
         private const string TimeTopic = "umddcmid3b/time";
