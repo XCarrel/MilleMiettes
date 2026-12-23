@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
+using Google.Protobuf;
 using Microsoft.Extensions.DependencyInjection;
 using Multiformats.Address;
 using Music.V1;
 using Nethermind.Libp2p;
 using Nethermind.Libp2p.Core;
 using Nethermind.Libp2p.Core.Discovery;
+using Nethermind.Libp2p.Core.Dto;
 using Nethermind.Libp2p.Protocols;
 
 namespace MuznetApp
@@ -27,7 +29,11 @@ namespace MuznetApp
         private readonly CancellationTokenSource lifetime = new();
 
         /// <param name="onRequest">Called when a peer sends us a Request: returns our Response</param>
-        public Muznet(Func<Request, Task<Response>> onRequest)
+        /// <param name="identityFile">
+        ///  Where our private key is kept, so that our peer id stays the same from one launch to the next.
+        ///  Created on first use
+        /// </param>
+        public Muznet(Func<Request, Task<Response>> onRequest, string identityFile)
         {
             this.onRequest = onRequest;
 
@@ -37,7 +43,7 @@ namespace MuznetApp
                     .AddRequestResponseProtocol<Request, Response>(ProtocolId, HandleRequestAsync))
                 .BuildServiceProvider();
 
-            localPeer = services.GetRequiredService<IPeerFactory>().Create();
+            localPeer = services.GetRequiredService<IPeerFactory>().Create(LoadOrCreateIdentity(identityFile));
 
             // Peers we hear of (mDNS, ConnectAsync) and peers that connect to us
             services.GetRequiredService<IPeerStore>().OnNewPeer += addresses =>
@@ -47,6 +53,12 @@ namespace MuznetApp
             };
             localPeer.OnConnected += session => AddPeer(session.RemotePeerId);
         }
+
+        /// <summary>
+        ///  A peer we did not know yet (mDNS, ConnectAsync, or one that connected to us), with its peer id.
+        ///  Raised on a network thread
+        /// </summary>
+        public event Action<string>? PeerAdded;
 
         public string LocalPeerId => localPeer.Identity.PeerId.ToString();
 
@@ -130,13 +142,27 @@ namespace MuznetApp
             }
         }
 
+        // The peer id is derived from the public key: same key, same peer id
+        private static Identity LoadOrCreateIdentity(string path)
+        {
+            if (File.Exists(path))
+            {
+                return new Identity(PrivateKey.Parser.ParseFrom(File.ReadAllBytes(path)));
+            }
+
+            Identity identity = new(); // A new Ed25519 key
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            File.WriteAllBytes(path, identity.PrivateKey!.ToByteArray());
+            return identity;
+        }
+
         private Task<Response> HandleRequestAsync(Request request, ISessionContext context) => onRequest(request);
 
         private void AddPeer(PeerId? peerId)
         {
-            if (peerId is not null && peerId != localPeer.Identity.PeerId)
+            if (peerId is not null && peerId != localPeer.Identity.PeerId && knownPeers.TryAdd(peerId, 0))
             {
-                knownPeers.TryAdd(peerId, 0);
+                PeerAdded?.Invoke(peerId.ToString());
             }
         }
 

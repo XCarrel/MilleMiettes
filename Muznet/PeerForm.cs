@@ -3,37 +3,43 @@ using Music.V1;
 namespace MuznetApp
 {
     /// <summary>
-    ///  One peer of the network: its own songs ("Me") and the ones received from the other ("Him")
+    ///  One peer of the network: shares its songs, and lists the peers found on the LAN by mDNS
     /// </summary>
     public partial class PeerForm : Form
     {
-        // A copy of lstMe's content: requests are answered on a network thread, which must not touch the controls
-        private readonly List<Song> mySongs;
-
         public Muznet Net { get; }
 
-        /// <summary>
-        ///  The user wants his songs to reach the other peer
-        /// </summary>
-        public event EventHandler? SendClicked;
-
-        public PeerForm(string name, IEnumerable<Song> songs)
+        public PeerForm(string name)
         {
             InitializeComponent();
-            Text = name;
-            mySongs = songs.ToList();
-            lstMe.Items.AddRange(mySongs.ToArray());
-            Net = new Muznet(OnRequestAsync);
+            Net = new Muznet(OnRequestAsync, IdentityFile(name));
+            Text = $"{name} - {Net.LocalPeerId}";
         }
 
-        /// <summary>
-        ///  Asks the peers for their songs, and shows them in "Him"
-        /// </summary>
-        public async Task FetchFromPeersAsync()
+        // One key per user name, so that two users of the same machine are two different peers
+        private static string IdentityFile(string name)
         {
-            SearchResponse response = await Net.SendSearchQuery("");
-            lstHim.Items.Clear();
-            lstHim.Items.AddRange(response.Songs.ToArray());
+            string safeName = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "MilleMiettes", $"muznet-{safeName}.key");
+        }
+
+        private async void PeerForm_Shown(object sender, EventArgs e)
+        {
+            // Muznet raises PeerAdded on a network thread: the list is filled on the UI thread
+            Net.PeerAdded += peerId =>
+            {
+                if (!IsDisposed) BeginInvoke(() => lstPeers.Items.Add(peerId));
+            };
+            try
+            {
+                await Net.StartAsync(discoverLan: true);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Démarrage P2P impossible", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         // Called by Muznet when a peer questions us
@@ -42,7 +48,6 @@ namespace MuznetApp
             SearchResponse found = new();
             if (request.BodyCase == Request.BodyOneofCase.SearchRequest)
             {
-                found.Songs.Add(mySongs.Where(song => Matches(song, request.SearchRequest.Query)));
             }
             return Task.FromResult(new Response { SearchResponse = found });
         }
@@ -53,19 +58,6 @@ namespace MuznetApp
             return song.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || song.Artist.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || song.Album.Contains(query, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private void btnSend_Click(object sender, EventArgs e)
-        {
-            SendClicked?.Invoke(this, EventArgs.Empty);
-        }
-
-        private void lstSongs_Format(object sender, ListControlConvertEventArgs e)
-        {
-            if (e.ListItem is Song song)
-            {
-                e.Value = $"{song.Artist} - {song.Title}";
-            }
         }
 
         private async void PeerForm_FormClosed(object sender, FormClosedEventArgs e)

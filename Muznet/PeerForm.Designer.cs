@@ -28,85 +28,32 @@ namespace MuznetApp
         /// </summary>
         private void InitializeComponent()
         {
-            lblMe = new Label();
-            lstMe = new ListBox();
-            lblHim = new Label();
-            lstHim = new ListBox();
-            btnSend = new Button();
+            lstPeers = new ListBox();
             SuspendLayout();
             //
-            // lblMe
+            // lstPeers
             //
-            lblMe.AutoSize = true;
-            lblMe.Location = new Point(12, 9);
-            lblMe.Name = "lblMe";
-            lblMe.Size = new Size(26, 15);
-            lblMe.TabIndex = 0;
-            lblMe.Text = "Me";
-            //
-            // lstMe
-            //
-            lstMe.FormattingEnabled = true;
-            lstMe.Location = new Point(12, 27);
-            lstMe.Name = "lstMe";
-            lstMe.Size = new Size(260, 244);
-            lstMe.TabIndex = 1;
-            lstMe.Format += lstSongs_Format;
-            //
-            // lblHim
-            //
-            lblHim.AutoSize = true;
-            lblHim.Location = new Point(288, 9);
-            lblHim.Name = "lblHim";
-            lblHim.Size = new Size(30, 15);
-            lblHim.TabIndex = 2;
-            lblHim.Text = "Him";
-            //
-            // lstHim
-            //
-            lstHim.FormattingEnabled = true;
-            lstHim.Location = new Point(288, 27);
-            lstHim.Name = "lstHim";
-            lstHim.Size = new Size(260, 244);
-            lstHim.TabIndex = 3;
-            lstHim.Format += lstSongs_Format;
-            //
-            // btnSend
-            //
-            btnSend.Location = new Point(12, 283);
-            btnSend.Name = "btnSend";
-            btnSend.Size = new Size(260, 30);
-            btnSend.TabIndex = 4;
-            btnSend.Text = "Send";
-            btnSend.UseVisualStyleBackColor = true;
-            btnSend.Click += btnSend_Click;
+            lstPeers.Dock = DockStyle.Fill;
+            lstPeers.FormattingEnabled = true;
+            lstPeers.Name = "lstPeers";
+            lstPeers.TabIndex = 0;
             //
             // PeerForm
             //
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(560, 325);
-            Controls.Add(btnSend);
-            Controls.Add(lstHim);
-            Controls.Add(lblHim);
-            Controls.Add(lstMe);
-            Controls.Add(lblMe);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
+            ClientSize = new Size(620, 325);
+            Controls.Add(lstPeers);
             Name = "PeerForm";
-            StartPosition = FormStartPosition.Manual;
+            StartPosition = FormStartPosition.CenterScreen;
             Text = "PeerForm";
             FormClosed += PeerForm_FormClosed;
+            Shown += PeerForm_Shown;
             ResumeLayout(false);
-            PerformLayout();
         }
 
         #endregion
 
-        private Label lblMe;
-        private ListBox lstMe;
-        private Label lblHim;
-        private ListBox lstHim;
-        private Button btnSend;
+        private ListBox lstPeers;
     }
 }

@@ -32,10 +32,10 @@
             labelBusinessName = new Label();
             labelBusinessId = new Label();
             groupBoxSpecial = new GroupBox();
-            labelSpecialCurrency = new Label();
-            numericUpDownDeliveryQuantity = new NumericUpDown();
-            labelDeliveryUnit = new Label();
             buttonDeliver = new Button();
+            labelDeliveryUnit = new Label();
+            numericUpDownDeliveryQuantity = new NumericUpDown();
+            labelSpecialCurrency = new Label();
             numericUpDownSpecialPrice = new NumericUpDown();
             labelSpecialId = new Label();
             labelSpecialName = new Label();
@@ -46,10 +46,11 @@
             label1 = new Label();
             lblBankAccountBalance = new Label();
             comboBoxBroker = new ComboBox();
+            cmdMusic = new Button();
             ((System.ComponentModel.ISupportInitialize)pictureBoxLogo).BeginInit();
             groupBoxSpecial.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)numericUpDownSpecialPrice).BeginInit();
             ((System.ComponentModel.ISupportInitialize)numericUpDownDeliveryQuantity).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)numericUpDownSpecialPrice).BeginInit();
             ((System.ComponentModel.ISupportInitialize)pictureBoxSpecial).BeginInit();
             SuspendLayout();
             // 
@@ -97,6 +98,39 @@
             groupBoxSpecial.TabStop = false;
             groupBoxSpecial.Text = "Spécial";
             // 
+            // buttonDeliver
+            // 
+            buttonDeliver.Font = new Font("Segoe UI", 12F);
+            buttonDeliver.Location = new Point(560, 230);
+            buttonDeliver.Name = "buttonDeliver";
+            buttonDeliver.Size = new Size(120, 36);
+            buttonDeliver.TabIndex = 7;
+            buttonDeliver.Text = "Livrer";
+            buttonDeliver.UseVisualStyleBackColor = true;
+            buttonDeliver.Click += buttonDeliver_Click;
+            // 
+            // labelDeliveryUnit
+            // 
+            labelDeliveryUnit.AutoSize = true;
+            labelDeliveryUnit.Font = new Font("Segoe UI", 16F);
+            labelDeliveryUnit.Location = new Point(436, 232);
+            labelDeliveryUnit.Name = "labelDeliveryUnit";
+            labelDeliveryUnit.Size = new Size(74, 30);
+            labelDeliveryUnit.TabIndex = 6;
+            labelDeliveryUnit.Text = "pièces";
+            // 
+            // numericUpDownDeliveryQuantity
+            // 
+            numericUpDownDeliveryQuantity.Font = new Font("Segoe UI", 16F);
+            numericUpDownDeliveryQuantity.Location = new Point(320, 230);
+            numericUpDownDeliveryQuantity.Maximum = new decimal(new int[] { 1000, 0, 0, 0 });
+            numericUpDownDeliveryQuantity.Minimum = new decimal(new int[] { 1, 0, 0, 0 });
+            numericUpDownDeliveryQuantity.Name = "numericUpDownDeliveryQuantity";
+            numericUpDownDeliveryQuantity.Size = new Size(110, 36);
+            numericUpDownDeliveryQuantity.TabIndex = 5;
+            numericUpDownDeliveryQuantity.TextAlign = HorizontalAlignment.Right;
+            numericUpDownDeliveryQuantity.Value = new decimal(new int[] { 1, 0, 0, 0 });
+            // 
             // labelSpecialCurrency
             // 
             labelSpecialCurrency.AutoSize = true;
@@ -118,39 +152,6 @@
             numericUpDownSpecialPrice.Size = new Size(110, 36);
             numericUpDownSpecialPrice.TabIndex = 3;
             numericUpDownSpecialPrice.TextAlign = HorizontalAlignment.Right;
-            // 
-            // numericUpDownDeliveryQuantity
-            // 
-            numericUpDownDeliveryQuantity.Font = new Font("Segoe UI", 16F);
-            numericUpDownDeliveryQuantity.Location = new Point(320, 230);
-            numericUpDownDeliveryQuantity.Maximum = new decimal(new int[] { 1000, 0, 0, 0 });
-            numericUpDownDeliveryQuantity.Minimum = new decimal(new int[] { 1, 0, 0, 0 });
-            numericUpDownDeliveryQuantity.Name = "numericUpDownDeliveryQuantity";
-            numericUpDownDeliveryQuantity.Size = new Size(110, 36);
-            numericUpDownDeliveryQuantity.TabIndex = 5;
-            numericUpDownDeliveryQuantity.TextAlign = HorizontalAlignment.Right;
-            numericUpDownDeliveryQuantity.Value = new decimal(new int[] { 1, 0, 0, 0 });
-            // 
-            // labelDeliveryUnit
-            // 
-            labelDeliveryUnit.AutoSize = true;
-            labelDeliveryUnit.Font = new Font("Segoe UI", 16F);
-            labelDeliveryUnit.Location = new Point(436, 232);
-            labelDeliveryUnit.Name = "labelDeliveryUnit";
-            labelDeliveryUnit.Size = new Size(72, 30);
-            labelDeliveryUnit.TabIndex = 6;
-            labelDeliveryUnit.Text = "pièces";
-            // 
-            // buttonDeliver
-            // 
-            buttonDeliver.Font = new Font("Segoe UI", 12F);
-            buttonDeliver.Location = new Point(560, 230);
-            buttonDeliver.Name = "buttonDeliver";
-            buttonDeliver.Size = new Size(120, 36);
-            buttonDeliver.TabIndex = 7;
-            buttonDeliver.Text = "Livrer";
-            buttonDeliver.UseVisualStyleBackColor = true;
-            buttonDeliver.Click += buttonDeliver_Click;
             // 
             // labelSpecialId
             // 
@@ -225,15 +226,25 @@
             lblBankAccountBalance.Size = new Size(12, 15);
             lblBankAccountBalance.TabIndex = 7;
             lblBankAccountBalance.Text = "-";
-            //
+            // 
             // comboBoxBroker
-            //
+            // 
             comboBoxBroker.DropDownStyle = ComboBoxStyle.DropDownList;
             comboBoxBroker.Location = new Point(20, 612);
             comboBoxBroker.Name = "comboBoxBroker";
             comboBoxBroker.Size = new Size(200, 23);
             comboBoxBroker.TabIndex = 8;
-            //
+            // 
+            // cmdMusic
+            // 
+            cmdMusic.Location = new Point(620, 606);
+            cmdMusic.Name = "cmdMusic";
+            cmdMusic.Size = new Size(120, 32);
+            cmdMusic.TabIndex = 6;
+            cmdMusic.Text = "Musique";
+            cmdMusic.UseVisualStyleBackColor = true;
+            cmdMusic.Click += cmdMusic_Click;
+            // 
             // Backoffice
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
@@ -243,6 +254,7 @@
             Controls.Add(lblBankAccountBalance);
             Controls.Add(label1);
             Controls.Add(labelTime);
+            Controls.Add(cmdMusic);
             Controls.Add(buttonOpeningHours);
             Controls.Add(labelOpenStatus);
             Controls.Add(groupBoxSpecial);
@@ -254,8 +266,8 @@
             ((System.ComponentModel.ISupportInitialize)pictureBoxLogo).EndInit();
             groupBoxSpecial.ResumeLayout(false);
             groupBoxSpecial.PerformLayout();
-            ((System.ComponentModel.ISupportInitialize)numericUpDownSpecialPrice).EndInit();
             ((System.ComponentModel.ISupportInitialize)numericUpDownDeliveryQuantity).EndInit();
+            ((System.ComponentModel.ISupportInitialize)numericUpDownSpecialPrice).EndInit();
             ((System.ComponentModel.ISupportInitialize)pictureBoxSpecial).EndInit();
             ResumeLayout(false);
             PerformLayout();
@@ -281,5 +293,6 @@
         private Label label1;
         private Label lblBankAccountBalance;
         private ComboBox comboBoxBroker;
+        private Button cmdMusic;
     }
 }

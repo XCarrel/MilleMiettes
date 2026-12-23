@@ -9,6 +9,7 @@ using MilleMiettes.Security;
 using MQTTnet;
 using MQTTnet.Client;
 using SkiaSharp;
+using MuznetApp;
 
 namespace MilleMiettes
 {
@@ -694,6 +695,12 @@ namespace MilleMiettes
 
             // GDI+ keeps reading from the stream as long as the image lives: it must stay open.
             return Image.FromStream(new MemoryStream(png.ToArray()));
+        }
+
+        private void cmdMusic_Click(object sender, EventArgs e)
+        {
+            MuznetApp.PeerForm peerForm = new MuznetApp.PeerForm(me.Name);
+            peerForm.Show();
         }
     }
 }
