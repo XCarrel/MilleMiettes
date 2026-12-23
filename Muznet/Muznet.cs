@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Google.Protobuf;
 using Microsoft.Extensions.DependencyInjection;
 using Multiformats.Address;
@@ -18,7 +19,6 @@ namespace MuznetApp
     /// </summary>
     public class Muznet : IAsyncDisposable
     {
-        private const string ProtocolId = "/millemiettes/music/1.0.0";
         private const string ListenAddress = "/ip4/0.0.0.0/udp/0/quic-v1";
         private static readonly TimeSpan PeerTimeout = TimeSpan.FromSeconds(5);
 
@@ -40,25 +40,44 @@ namespace MuznetApp
             services = new ServiceCollection()
                 .AddLibp2p(builder => builder
                     .WithQuic()
-                    .AddRequestResponseProtocol<Request, Response>(ProtocolId, HandleRequestAsync))
+                    .AddProtocol(new BitruisseauProtocol(HandleRequestAsync)))
                 .BuildServiceProvider();
 
             localPeer = services.GetRequiredService<IPeerFactory>().Create(LoadOrCreateIdentity(identityFile));
+            Trace($"local peer {localPeer.Identity.PeerId}, protocol {BitruisseauProtocol.ProtocolId}");
 
             // Peers we hear of (mDNS, ConnectAsync) and peers that connect to us
             services.GetRequiredService<IPeerStore>().OnNewPeer += addresses =>
             {
                 PeerId? peerId = addresses.Select(a => a.GetPeerId()).FirstOrDefault(id => id is not null);
-                AddPeer(peerId);
+                Trace($"heard of {Short(peerId)} at {string.Join(" ", addresses.Select(a => a.ToString()))}");
+                AddPeer(peerId, addresses);
             };
-            localPeer.OnConnected += session => AddPeer(session.RemotePeerId);
+            localPeer.OnConnected += session =>
+            {
+                Trace($"connected with {Short(session.RemotePeerId)} at {session.RemoteAddress}");
+                AddPeer(session.RemotePeerId, [session.RemoteAddress]);
+            };
         }
 
         /// <summary>
-        ///  A peer we did not know yet (mDNS, ConnectAsync, or one that connected to us), with its peer id.
+        ///  A peer we did not know yet (mDNS, ConnectAsync, or one that connected to us):
+        ///  (peer id, its IP addresses as "ip:port", comma-separated; mDNS may announce several).
         ///  Raised on a network thread
         /// </summary>
-        public event Action<string>? PeerAdded;
+        public event Action<string, string>? PeerAdded;
+
+        /// <summary>
+        ///  A peer answered one of our requests: (peer id, its response).
+        ///  Raised on a network thread
+        /// </summary>
+        public event Action<string, Response>? ResponseReceived;
+
+        /// <summary>
+        ///  A request got no answer: (peer id, why). The peer could not be reached, did not answer in time,
+        ///  or does not speak our protocol. Raised on a network thread
+        /// </summary>
+        public event Action<string, Exception>? RequestFailed;
 
         public string LocalPeerId => localPeer.Identity.PeerId.ToString();
 
@@ -89,10 +108,12 @@ namespace MuznetApp
         public async Task StartAsync(bool discoverLan = true)
         {
             await localPeer.StartListenAsync([Multiaddress.Decode(ListenAddress)], lifetime.Token);
+            Trace($"listening at {string.Join(" ", localPeer.ListenAddresses)}");
             if (discoverLan)
             {
                 await services.GetRequiredService<MDnsDiscoveryProtocol>()
                     .StartDiscoveryAsync(localPeer.ListenAddresses, lifetime.Token);
+                Trace("mDNS discovery started");
             }
         }
 
@@ -103,43 +124,67 @@ namespace MuznetApp
         public async Task ConnectAsync(string address)
         {
             ISession session = await localPeer.DialAsync(Multiaddress.Decode(address), lifetime.Token);
-            AddPeer(session.RemotePeerId);
+            AddPeer(session.RemotePeerId, [session.RemoteAddress]);
         }
 
         /// <summary>
-        ///  Asks every known peer, and gathers the songs of all who answered in time
+        ///  Sends a SearchRequest to every known peer, without waiting: answers come by ResponseReceived
         /// </summary>
-        public async Task<SearchResponse> SendSearchQuery(string query)
+        public void SendSearchRequest(string query)
         {
-            Request request = new() { SearchRequest = new SearchRequest { Query = query } };
-            Response?[] responses = await Task.WhenAll(knownPeers.Keys.Select(peer => AskAsync(peer, request)));
-
-            SearchResponse result = new();
-            foreach (Response? response in responses)
+            foreach (PeerId peer in knownPeers.Keys)
             {
-                if (response?.BodyCase == Response.BodyOneofCase.SearchResponse)
-                {
-                    result.Songs.Add(response.SearchResponse.Songs);
-                }
+                Send(peer, SearchRequestFor(query));
             }
-            return result;
         }
 
-        /// <returns>null if the peer could not be reached or did not answer in time</returns>
-        private async Task<Response?> AskAsync(PeerId peerId, Request request)
+        /// <summary>
+        ///  Sends a SearchRequest to one known peer, without waiting: the answer comes by ResponseReceived
+        /// </summary>
+        /// <param name="peerId">As given by PeerAdded</param>
+        public void SendSearchRequest(string peerId, string query)
+        {
+            PeerId? peer = knownPeers.Keys.FirstOrDefault(p => p.ToString() == peerId);
+            if (peer is not null)
+            {
+                Send(peer, SearchRequestFor(query));
+            }
+        }
+
+        private static Request SearchRequestFor(string query) => new() { SearchRequest = new SearchRequest { Query = query } };
+
+        // Off the caller's thread: dialing and waiting can take up to PeerTimeout
+        private void Send(PeerId peerId, Request request)
+        {
+            _ = Task.Run(() => AskAsync(peerId, request));
+        }
+
+        // Raises ResponseReceived or RequestFailed: never throws
+        private async Task AskAsync(PeerId peerId, Request request)
         {
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             timeout.CancelAfter(PeerTimeout);
+            Stopwatch elapsed = Stopwatch.StartNew();
+            string step = "dial";
+            Response response;
             try
             {
+                Trace($"-> {Short(peerId)} {request.BodyCase}: dialing");
                 ISession session = await localPeer.DialAsync(peerId, timeout.Token);
-                return await session.DialAsync<RequestResponseProtocol<Request, Response>, Request, Response>(request, timeout.Token);
+                Trace($"-> {Short(peerId)} {request.BodyCase}: session at {session.RemoteAddress} after {elapsed.ElapsedMilliseconds} ms, sending");
+                step = "request";
+                response = await session.DialAsync<BitruisseauProtocol, Request, Response>(request, timeout.Token);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // One silent peer must not spoil the answers of the others
-                return null;
+                string why = timeout.IsCancellationRequested && !lifetime.IsCancellationRequested ? $"timeout ({PeerTimeout.TotalSeconds} s)" : "error";
+                Trace($"<- {Short(peerId)} {request.BodyCase}: {why} at step {step} after {elapsed.ElapsedMilliseconds} ms\n{ex}");
+                RequestFailed?.Invoke(peerId.ToString(), ex);
+                return;
             }
+            Trace($"<- {Short(peerId)} {response.BodyCase} after {elapsed.ElapsedMilliseconds} ms ({response.CalculateSize()} bytes)");
+            ResponseReceived?.Invoke(peerId.ToString(), response);
         }
 
         // The peer id is derived from the public key: same key, same peer id
@@ -156,14 +201,57 @@ namespace MuznetApp
             return identity;
         }
 
-        private Task<Response> HandleRequestAsync(Request request, ISessionContext context) => onRequest(request);
+        private async Task<Response> HandleRequestAsync(Request request, ISessionContext context)
+        {
+            string from = $"{Short(context.State.RemotePeerId)} at {context.State.RemoteAddress}";
+            Trace($"<= {request.BodyCase} from {from}");
+            try
+            {
+                Response response = await onRequest(request);
+                Trace($"=> {response.BodyCase} to {from} ({response.CalculateSize()} bytes)");
+                return response;
+            }
+            catch (Exception ex)
+            {
+                Trace($"=> failed to answer {from}\n{ex}");
+                throw;
+            }
+        }
 
-        private void AddPeer(PeerId? peerId)
+        private void AddPeer(PeerId? peerId, IEnumerable<Multiaddress> addresses)
         {
             if (peerId is not null && peerId != localPeer.Identity.PeerId && knownPeers.TryAdd(peerId, 0))
             {
-                PeerAdded?.Invoke(peerId.ToString());
+                string endpoints = string.Join(", ", addresses.Select(Endpoint).Where(e => e is not null).Distinct());
+                Trace($"new peer {Short(peerId)} ({peerId}) at {endpoints}");
+                PeerAdded?.Invoke(peerId.ToString(), endpoints);
             }
+        }
+
+        // "/ip4/10.0.0.5/udp/51405/quic-v1/p2p/..." -> "10.0.0.5:51405"; null if there is no IP in it
+        private static string? Endpoint(Multiaddress address)
+        {
+            string[] parts = address.ToString().Split('/'); // "", "ip4", "10.0.0.5", "udp", "51405", ...
+            if (parts.Length < 3 || parts[1] is not ("ip4" or "ip6"))
+            {
+                return null;
+            }
+            string ip = parts[1] == "ip6" ? $"[{parts[2]}]" : parts[2];
+            return parts.Length >= 5 && parts[3] is "udp" or "tcp" ? $"{ip}:{parts[4]}" : ip;
+        }
+
+        // In Visual Studio's Output window, when run in Debug.
+        // -> / <- : our requests and their answers; <= / => : requests from others and our answers
+        internal static void Trace(string message)
+        {
+            Debug.WriteLine($"[Muznet {DateTime.Now:HH:mm:ss.fff}] {message}");
+        }
+
+        // The last 10 characters, as in the list
+        private static string Short(PeerId? peerId)
+        {
+            string id = peerId?.ToString() ?? "(no peer id)";
+            return id[^Math.Min(10, id.Length)..];
         }
 
         public async ValueTask DisposeAsync()
