@@ -70,6 +70,12 @@ namespace MilleMiettes
         // Commands sent to the cooperative and not answered yet, by envelope id: an answer is only accepted if its ref is here
         private readonly ConcurrentDictionary<Guid, string> pendingRequests = new ConcurrentDictionary<Guid, string>();
 
+        // Deliveries waiting for the cooperative's answer, by envelope id: completed by HandleReply to stop the resends
+        private readonly ConcurrentDictionary<Guid, TaskCompletionSource> pendingDeliveries = new ConcurrentDictionary<Guid, TaskCompletionSource>();
+
+        // Exponential backoff of a delivery: wait before each resend, the last one before giving up (1+2+4+8 = 15 s)
+        private static readonly int[] DeliveryRetryDelays = { 1, 2, 4, 8 };
+
         // Open/closed status last displayed, null until the first time is shown
         private bool? wasOpen;
 
@@ -292,10 +298,37 @@ namespace MilleMiettes
 
         /// <summary>
         ///  Delivers pieces of our specialty to the cooperative's stock. The answer is displayed by HandleReply.
+        ///  Without an answer the same request (same envelope id) is sent again after 1, 2 and 4 seconds,
+        ///  and the delivery is abandoned 15 seconds after the first send.
         /// </summary>
-        private Task Deliver(int quantity)
+        /// <returns>True if the cooperative answered (accepted or refused), false if the delivery was abandoned</returns>
+        private async Task<bool> Deliver(int quantity)
         {
-            return SendCommand("delivery", new { specialty = me.Special.ID, quantity });
+            Guid id = Guid.NewGuid();
+            object args = new { specialty = me.Special.ID, quantity };
+            TaskCompletionSource answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            pendingDeliveries[id] = answered;
+
+            try
+            {
+                // Sent at 0, 1, 3 and 7 s; the last wait (8 s) is not followed by a resend but by the abandon, at 15 s
+                foreach (int seconds in DeliveryRetryDelays)
+                {
+                    await SendCommand(CoopTopic, CoopNode, "delivery", args, id);
+
+                    Task delay = Task.Delay(TimeSpan.FromSeconds(seconds));
+                    if (await Task.WhenAny(answered.Task, delay) == answered.Task) return true;
+
+                    Debug.WriteLine($"delivery {id} sans réponse après {seconds} s");
+                }
+                return false;
+            }
+            finally
+            {
+                // An answer arriving after the abandon is ignored
+                pendingDeliveries.TryRemove(id, out _);
+                pendingRequests.TryRemove(id, out _);
+            }
         }
 
         /// <summary>
@@ -309,13 +342,14 @@ namespace MilleMiettes
         /// <summary>
         ///  Sends a command to a node and remembers it, so that its answer can be recognized.
         /// </summary>
-        private Task SendCommand(string topic, string node, string name, object? args)
+        /// <param name="id">Envelope id, given to send the same request again; a new one by default</param>
+        private Task SendCommand(string topic, string node, string name, object? args, Guid? id = null)
         {
-            Guid id = Guid.NewGuid();
-            pendingRequests[id] = name;
+            Guid requestId = id ?? Guid.NewGuid();
+            pendingRequests[requestId] = name;
             JsonElement? jsonArgs = args == null ? null : JsonSerializer.SerializeToElement(args);
             Command command = new Command(name, "pending", args: jsonArgs);
-            return Publish(topic, node, "command", JsonSerializer.SerializeToElement(command), id);
+            return Publish(topic, node, "command", JsonSerializer.SerializeToElement(command), requestId);
         }
 
         private Task OnMqttMessageReceived(MqttApplicationMessageReceivedEventArgs e)
@@ -359,6 +393,12 @@ namespace MilleMiettes
         private void HandleReply(Command reply)
         {
             if (reply.Ref == null || !pendingRequests.TryRemove(reply.Ref.Value, out string? request)) return;
+
+            // A delivery that got its answer must not be sent again
+            if (pendingDeliveries.TryRemove(reply.Ref.Value, out TaskCompletionSource? delivery))
+            {
+                delivery.TrySetResult();
+            }
 
             if (reply.Status != "ok")
             {
@@ -525,7 +565,17 @@ namespace MilleMiettes
                     "Livraison", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
-            await Deliver((int)numericUpDownDeliveryQuantity.Value);
+            // One delivery at a time: the button stays disabled while the cooperative has not answered
+            buttonDeliver.Enabled = false;
+            int quantity = (int)numericUpDownDeliveryQuantity.Value;
+            bool answered = await Deliver(quantity);
+            buttonDeliver.Enabled = true;
+
+            if (!answered)
+            {
+                MessageBox.Show(this, $"La coopérative n'a pas répondu en 15 secondes : livraison de {quantity} pièces abandonnée.",
+                    "Livraison", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         private void buttonOpeningHours_Click(object sender, EventArgs e)
